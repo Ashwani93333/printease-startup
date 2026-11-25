@@ -1,0 +1,92 @@
+# ==========================================
+# Root .gitignore for PrintEase (Full Stack)
+# ==========================================
+
+# Environment variables & secrets (CRITICAL)
+.env
+.env.*
+!.env.example
+*.env
+*.env.*
+!*.env.example
+*.local
+*.secret
+*.key
+*.pem
+*.pfx
+*.p12
+*.jks
+*.crt
+credentials.json
+serviceAccount*.json
+client_secret*.json
+
+# Spring Boot / Java / Maven (Backend)
+**/target/
+target/
+.mvn/wrapper/maven-wrapper.jar
+**/.mvn/wrapper/maven-wrapper.jar
+**/build/
+build/
+**/src/main/resources/application-local.yml
+src/main/resources/application-local.yml
+**/src/main/resources/data.sql
+src/main/resources/data.sql
+**/uploads/
+/uploads/
+uploads/
+
+# Node / Vite / React (Frontend)
+**/node_modules/
+node_modules/
+**/dist/
+dist/
+**/dist-ssr/
+dist-ssr/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+# Logs
+*.log
+**/*.log
+logs/
+**/logs/
+
+# IDE & Editor files
+.idea/
+**/.idea/
+*.iws
+*.iml
+*.ipr
+.vscode/
+**/.vscode/
+!.vscode/extensions.json
+.apt_generated
+.classpath
+.factorypath
+.project
+.settings
+.springBeans
+.sts4-cache
+nbproject/
+nbbuild/
+nbdist/
+.nb-gradle/
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# OS Generated Files
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+desktop.ini
