@@ -20,7 +20,10 @@ import {
   RotateCcw,
   RotateCw,
   X,
-  Image as ImageIcon
+  Image as ImageIcon,
+  Zap,
+  CreditCard,
+  Store
 } from 'lucide-react';
 import Cropper from 'react-cropper';
 import 'cropperjs/dist/cropper.css';
@@ -28,6 +31,14 @@ import Sidebar from '../../components/Sidebar';
 import StatusBadge from '../../components/StatusBadge';
 import ConfirmModal from '../../components/ConfirmModal';
 import Toast from '../../components/Toast';
+import { 
+  calculateOrderTotal, 
+  isQuickPrintJob, 
+  getPaymentPreference, 
+  isOrderPaid,
+  getQuickPrintFee, 
+  cleanSpecialInstructions 
+} from '../../utils/orderPricing';
 
 const AdminJobDetail = () => {
   const { jobId } = useParams();
@@ -117,14 +128,16 @@ const AdminJobDetail = () => {
       setJob(jobData);
       
       const shopId = jobData.shopId || user?.shopId;
+      let effectiveShop = null;
       if (shopId) {
-        const shopData = await api.getShopProfile(shopId);
-        setShop(shopData);
+        effectiveShop = await api.getShopProfile(shopId);
+        setShop(effectiveShop);
       }
       
+      const totalCost = calculateOrderTotal(jobData, effectiveShop);
       setStatus(jobData.status);
       setTotalPages(jobData.totalPages || '');
-      setEstimatedCost(jobData.estimatedCost || '');
+      setEstimatedCost(totalCost ? totalCost.toFixed(2) : (jobData.estimatedCost || ''));
       setStaffNote(jobData.adminNotes || '');
     } catch (err) {
       console.error(err);
@@ -150,10 +163,27 @@ const AdminJobDetail = () => {
         ? shop.requirements?.pricePerPageColor || 10
         : shop.requirements?.pricePerPageBW || 5;
         
-      const calculated = pagesVal * price * copies;
+      const printingCost = pagesVal * price * copies;
+      const fee = isQuickPrintJob(job) ? getQuickPrintFee(shop, job) : 0;
+      const calculated = printingCost + fee;
       setEstimatedCost(calculated.toFixed(2));
     } else {
       setEstimatedCost('');
+    }
+  };
+
+  const handleTogglePayment = async () => {
+    if (!job) return;
+    const currentlyPaid = isOrderPaid(job);
+    const newStatus = currentlyPaid ? 'UNPAID' : 'PAID';
+    try {
+      await api.updatePaymentStatus(job.id, newStatus);
+      setJob(prev => ({ ...prev, paymentStatus: newStatus, isPaid: newStatus === 'PAID' }));
+      setToastType('success');
+      setToastMessage(`Payment status marked as ${newStatus}`);
+    } catch (err) {
+      setToastType('error');
+      setToastMessage(err.message || 'Failed to update payment status');
     }
   };
 
@@ -344,9 +374,26 @@ const AdminJobDetail = () => {
               <div className="bg-surface-ink border border-border rounded-3xl p-6 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 shadow-md">
                 <div className="space-y-1">
                   <span className="text-[10px] text-muted font-bold tracking-wider block">CURRENT STEP STATUS</span>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <span className="font-mono text-2xl font-extrabold text-text-primary">#{job.accessToken}</span>
                     <StatusBadge status={job.status} />
+                    {isQuickPrintJob(job) && (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-accent/20 border border-accent/40 text-accent">
+                        <Zap className="w-3.5 h-3.5 fill-accent" />
+                        Quick Print
+                      </span>
+                    )}
+                    {isOrderPaid(job) ? (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-500/15 border border-emerald-500/30 text-emerald-400">
+                        <CheckCircle className="w-3.5 h-3.5 text-emerald-400" />
+                        Paid
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-500/15 border border-amber-500/30 text-amber-400">
+                        <AlertTriangle className="w-3.5 h-3.5 text-amber-400" />
+                        Unpaid
+                      </span>
+                    )}
                   </div>
                 </div>
                 
@@ -404,10 +451,56 @@ const AdminJobDetail = () => {
                   </div>
                 </div>
 
-                {job.printOptions.specialInstructions && (
+                {/* Priority, Payment Preference, and Payment Status details */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-border/40">
+                  <div className="flex items-center gap-2 p-2.5 bg-surface-dark/60 rounded-xl border border-border/60">
+                    <Zap className={`w-4 h-4 ${isQuickPrintJob(job) ? 'text-accent fill-accent' : 'text-muted'}`} />
+                    <div className="text-left">
+                      <span className="text-[9px] text-muted uppercase font-bold block">Priority Tier</span>
+                      <span className={`text-xs font-bold block ${isQuickPrintJob(job) ? 'text-accent' : 'text-text-primary'}`}>
+                        {isQuickPrintJob(job) ? `Quick Print (+₹${getQuickPrintFee(shop, job).toFixed(2)})` : 'Standard Queue'}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 p-2.5 bg-surface-dark/60 rounded-xl border border-border/60">
+                    {getPaymentPreference(job) === 'PAY_ONLINE' ? (
+                      <CreditCard className="w-4 h-4 text-blue-400" />
+                    ) : (
+                      <Store className="w-4 h-4 text-accent" />
+                    )}
+                    <div className="text-left">
+                      <span className="text-[9px] text-muted uppercase font-bold block">Payment Method</span>
+                      <span className="text-xs font-bold text-text-primary block">
+                        {getPaymentPreference(job) === 'PAY_ONLINE' ? 'Pay Online' : 'Pay at Shop'}
+                      </span>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={handleTogglePayment}
+                    title="Click to toggle payment status"
+                    className="flex items-center gap-2 p-2.5 bg-surface-dark/60 rounded-xl border border-border/60 hover:border-accent/40 transition-colors text-left cursor-pointer"
+                  >
+                    {isOrderPaid(job) ? (
+                      <CheckCircle className="w-4 h-4 text-emerald-400" />
+                    ) : (
+                      <AlertTriangle className="w-4 h-4 text-amber-400" />
+                    )}
+                    <div className="text-left">
+                      <span className="text-[9px] text-muted uppercase font-bold block">Payment Status (Click to toggle)</span>
+                      <span className={`text-xs font-bold block ${isOrderPaid(job) ? 'text-emerald-400' : 'text-amber-400'}`}>
+                        {isOrderPaid(job) ? 'PAID' : 'UNPAID'}
+                      </span>
+                    </div>
+                  </button>
+                </div>
+
+                {job.printOptions?.specialInstructions && cleanSpecialInstructions(job.printOptions.specialInstructions) && (
                   <div className="p-4 bg-surface-dark border-l-2 border-accent rounded-r-xl mt-2">
                     <span className="text-[10px] text-accent font-bold uppercase tracking-wider block mb-1">Customer Special Request:</span>
-                    <p className="text-xs text-muted italic font-medium leading-relaxed">"{job.printOptions.specialInstructions}"</p>
+                    <p className="text-xs text-muted italic font-medium leading-relaxed">"{cleanSpecialInstructions(job.printOptions.specialInstructions)}"</p>
                   </div>
                 )}
               </div>
@@ -516,9 +609,31 @@ const AdminJobDetail = () => {
                   <div className="flex justify-between items-center">
                     <span className="text-muted font-medium">Exact Price:</span>
                     <span className="text-[#00A884] font-extrabold font-mono text-sm">
-                      ₹{(job.estimatedCost || 0).toFixed(2)}
+                      ₹{calculateOrderTotal(job, shop).toFixed(2)}
                     </span>
                   </div>
+                  <div className="flex justify-between items-center pt-1 border-t border-border/30">
+                    <span className="text-muted font-medium">Payment Status:</span>
+                    <span className={`font-bold font-mono text-[10px] px-2 py-0.5 rounded ${
+                      isOrderPaid(job) 
+                        ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30' 
+                        : 'bg-amber-500/15 text-amber-400 border border-amber-500/30'
+                    }`}>
+                      {isOrderPaid(job) ? 'PAID' : 'UNPAID'}
+                    </span>
+                  </div>
+                  {isQuickPrintJob(job) && (
+                    <div className="pt-2 border-t border-border/40 text-[10px] space-y-1">
+                      <div className="flex justify-between text-muted">
+                        <span>Printing Cost:</span>
+                        <span className="font-mono">₹{(calculateOrderTotal(job, shop) - getQuickPrintFee(shop, job)).toFixed(2)}</span>
+                      </div>
+                      <div className="flex justify-between text-accent font-semibold">
+                        <span>⚡ Priority Surcharge:</span>
+                        <span className="font-mono">+₹{getQuickPrintFee(shop, job).toFixed(2)}</span>
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 <form onSubmit={handleUpdateStatusSubmit} className="space-y-4">

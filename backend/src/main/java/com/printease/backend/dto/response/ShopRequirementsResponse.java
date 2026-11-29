@@ -19,4 +19,5 @@ public class ShopRequirementsResponse {
     private Integer maxFilesPerJob;
     private BigDecimal pricePerPageBW;
     private BigDecimal pricePerPageColor;
+    private BigDecimal quickPrintFee;
 }

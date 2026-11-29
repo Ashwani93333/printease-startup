@@ -27,5 +27,6 @@ public class ShopProfileUpdateRequest {
         private Integer maxFilesPerJob;
         private BigDecimal pricePerPageBW;
         private BigDecimal pricePerPageColor;
+        private BigDecimal quickPrintFee;
     }
 }

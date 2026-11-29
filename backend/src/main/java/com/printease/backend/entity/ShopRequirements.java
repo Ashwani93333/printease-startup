@@ -43,4 +43,8 @@ public class ShopRequirements {
     @Column(name = "price_per_page_color", precision = 10, scale = 2)
     @Builder.Default
     private BigDecimal pricePerPageColor = new BigDecimal("10.00");
+
+    @Column(name = "quick_print_fee", precision = 10, scale = 2)
+    @Builder.Default
+    private BigDecimal quickPrintFee = new BigDecimal("20.00");
 }

@@ -49,11 +49,13 @@ public class PublicJobController {
     public ResponseEntity<PrintJobResponse> submitJob(
             @PathVariable String slug,
             @RequestParam(value = "specialInstructions", required = false) String specialInstructions,
+            @RequestParam(value = "priority", required = false) String priority,
+            @RequestParam(value = "paymentPreference", required = false) String paymentPreference,
             @RequestParam(value = "options", required = false) String optionsJson,
             @RequestParam("files") List<MultipartFile> files) {
 
-        log.info(">>> POST /api/public/shops/{}/jobs | fileCount={} | hasOptions={} | hasInstructions={}",
-                slug, files.size(), optionsJson != null, specialInstructions != null);
+        log.info(">>> POST /api/public/shops/{}/jobs | fileCount={} | hasOptions={} | hasInstructions={} | priority={} | paymentPreference={}",
+                slug, files.size(), optionsJson != null, specialInstructions != null, priority, paymentPreference);
 
         if (!bucket.tryConsume(1)) {
             log.warn("RATE LIMITED | POST /api/public/shops/{}/jobs | Too many requests", slug);
@@ -73,7 +75,11 @@ public class PublicJobController {
 
         PrintJobResponse response = printJobService.submitJob(
                 slug,
-                specialInstructions, options, files);
+                specialInstructions,
+                priority,
+                paymentPreference,
+                options,
+                files);
 
         log.info("<<< POST /api/public/shops/{}/jobs | CREATED | jobId={} | token={} | totalPages={} | cost={}",
                 slug, response.getId(), response.getAccessToken(), response.getTotalPages(), response.getEstimatedCost());

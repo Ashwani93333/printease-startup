@@ -27,6 +27,10 @@ public class PrintJobResponse {
     private Boolean doubleSided;
     private Integer totalPages;
     private BigDecimal estimatedCost;
+    private String priority;
+    private BigDecimal priorityFee;
+    private String paymentPreference;
+    private String paymentStatus;
     private List<PrintFileResponse> files;
     private Instant createdAt;
     private Instant updatedAt;

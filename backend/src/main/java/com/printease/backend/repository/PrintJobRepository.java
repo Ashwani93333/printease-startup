@@ -1,7 +1,9 @@
 package com.printease.backend.repository;
 
 import com.printease.backend.entity.PrintJob;
+import com.printease.backend.entity.enums.JobPriority;
 import com.printease.backend.entity.enums.JobStatus;
+import com.printease.backend.entity.enums.PaymentStatus;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -55,12 +57,14 @@ public interface PrintJobRepository extends JpaRepository<PrintJob, UUID> {
 //            @Param("query") String query,
 //            Pageable pageable);
 
-    //byte issue with accessToken-- solved as string to converted
+    // byte issue with accessToken-- solved as string to converted
     @Query("""
 SELECT j
 FROM PrintJob j
 WHERE j.shop.id = :shopId
 AND (:status IS NULL OR j.status = :status)
+AND (:paymentStatus IS NULL OR j.paymentStatus = :paymentStatus)
+AND (:priority IS NULL OR j.priority = :priority)
 AND (
     :query IS NULL
     OR LOWER(j.accessToken) LIKE LOWER(CONCAT('%', CAST(:query AS string), '%'))
@@ -69,6 +73,35 @@ AND (
     Page<PrintJob> findByShopIdWithFilters(
             @Param("shopId") UUID shopId,
             @Param("status") JobStatus status,
+            @Param("paymentStatus") PaymentStatus paymentStatus,
+            @Param("priority") JobPriority priority,
+            @Param("query") String query,
+            Pageable pageable);
+
+    @Query("""
+SELECT j
+FROM PrintJob j
+WHERE j.shop.id = :shopId
+AND (:status IS NULL OR j.status = :status)
+AND (:paymentStatus IS NULL OR j.paymentStatus = :paymentStatus)
+AND (:priority IS NULL OR j.priority = :priority)
+AND (
+    :query IS NULL
+    OR LOWER(j.accessToken) LIKE LOWER(CONCAT('%', CAST(:query AS string), '%'))
+)
+ORDER BY 
+    CASE 
+        WHEN j.priority = com.printease.backend.entity.enums.JobPriority.QUICK_PRINT AND j.paymentStatus = com.printease.backend.entity.enums.PaymentStatus.PAID THEN 1
+        WHEN j.priority = com.printease.backend.entity.enums.JobPriority.QUICK_PRINT AND j.paymentStatus = com.printease.backend.entity.enums.PaymentStatus.UNPAID THEN 2
+        ELSE 3
+    END ASC,
+    j.accessToken ASC
+""")
+    Page<PrintJob> findByShopIdWithPrioritySorting(
+            @Param("shopId") UUID shopId,
+            @Param("status") JobStatus status,
+            @Param("paymentStatus") PaymentStatus paymentStatus,
+            @Param("priority") JobPriority priority,
             @Param("query") String query,
             Pageable pageable);
 

@@ -11,10 +11,22 @@ import {
   Printer, 
   AlertTriangle, 
   Check, 
-  AlertCircle 
+  AlertCircle,
+  Zap,
+  CreditCard,
+  Store,
+  CheckCircle,
+  Clock
 } from 'lucide-react';
 import Navbar from '../../components/Navbar';
 import StatusBadge from '../../components/StatusBadge';
+import { 
+  calculateOrderTotal, 
+  cleanSpecialInstructions, 
+  isQuickPrintJob, 
+  getPaymentPreference,
+  isOrderPaid 
+} from '../../utils/orderPricing';
 
 const TrackJobPage = () => {
   const { token } = useParams();
@@ -376,21 +388,59 @@ const TrackJobPage = () => {
                     <span className="text-text-primary font-semibold">{job.printOptions?.paperSize || 'A4'} • {job.copies} Copies</span>
                   </div>
 
+                  {/* Priority & Payment Preference Badges */}
+                  <div className="flex flex-wrap gap-2 py-2">
+                    {isQuickPrintJob(job) ? (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-accent/20 border border-accent/40 text-accent">
+                        <Zap className="w-3 h-3 fill-accent" />
+                        Quick Print Priority (+₹20)
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-medium text-muted bg-surface-dark border border-border">
+                        Standard Processing
+                      </span>
+                    )}
+
+                    {getPaymentPreference(job) === 'PAY_ONLINE' ? (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold bg-blue-500/10 text-blue-400 border border-blue-500/20">
+                        <CreditCard className="w-3 h-3" />
+                        Pay Online
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold bg-surface-dark text-muted border border-border">
+                        <Store className="w-3 h-3 text-accent" />
+                        Pay at Shop
+                      </span>
+                    )}
+
+                    {isOrderPaid(job) ? (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 border border-emerald-500/30 text-emerald-400">
+                        <CheckCircle className="w-3 h-3 text-emerald-400" />
+                        Paid
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 border border-amber-500/30 text-amber-400">
+                        <Clock className="w-3 h-3 text-amber-400" />
+                        Unpaid
+                      </span>
+                    )}
+                  </div>
+
                   {/* Estimated Cost */}
                   <div className="flex justify-between py-2 border-y border-border/40 bg-surface-dark/40 px-3.5 rounded-xl items-center mt-2">
                     <span className="text-muted font-semibold text-xs">Est. Job Cost:</span>
                     <span className="font-mono text-sm text-accent font-extrabold">
                       {job.estimatedCost !== null && job.estimatedCost !== undefined 
-                        ? `₹${job.estimatedCost.toFixed(2)}` 
+                        ? `₹${calculateOrderTotal(job, shop).toFixed(2)}` 
                         : 'Calculating (Waiting Review)...'}
                     </span>
                   </div>
 
                   {/* Special instructions blockquote */}
-                  {job.printOptions?.specialInstructions && (
+                  {job.printOptions?.specialInstructions && cleanSpecialInstructions(job.printOptions.specialInstructions) && (
                     <div className="bg-surface-dark/40 p-3.5 border-l-2 border-accent rounded-r-xl space-y-1 mt-2 text-left">
                       <span className="text-[9px] text-accent font-bold uppercase tracking-wider block">Customer Note:</span>
-                      <p className="text-[11px] text-muted italic font-medium">"{job.printOptions.specialInstructions}"</p>
+                      <p className="text-[11px] text-muted italic font-medium">"{cleanSpecialInstructions(job.printOptions.specialInstructions)}"</p>
                     </div>
                   )}
 
