@@ -9,7 +9,10 @@ import com.printease.backend.entity.PrintFile;
 import com.printease.backend.entity.PrintJob;
 import com.printease.backend.entity.Shop;
 import com.printease.backend.entity.ShopRequirements;
+import com.printease.backend.entity.enums.JobPriority;
 import com.printease.backend.entity.enums.JobStatus;
+import com.printease.backend.entity.enums.PaymentPreference;
+import com.printease.backend.entity.enums.PaymentStatus;
 import com.printease.backend.exception.BadRequestException;
 import com.printease.backend.exception.ResourceNotFoundException;
 import com.printease.backend.repository.PrintFileRepository;
@@ -50,6 +53,16 @@ public class PrintJobService {
                                       String specialInstructions,
                                       List<FileOptionRequest> options,
                                       List<MultipartFile> files) {
+        return submitJob(shopSlug, specialInstructions, null, null, options, files);
+    }
+
+    @Transactional
+    public PrintJobResponse submitJob(String shopSlug,
+                                      String specialInstructions,
+                                      String priorityStr,
+                                      String paymentPreferenceStr,
+                                      List<FileOptionRequest> options,
+                                      List<MultipartFile> files) {
 
         log.info("submitJob | Looking up shop by slug={}", shopSlug);
         Shop shop = shopRepository.findBySlugAndIsApprovedTrue(shopSlug)
@@ -71,12 +84,52 @@ public class PrintJobService {
             throw new BadRequestException("File validation failed: " + String.join("; ", errors));
         }
 
+        // Determine Priority Tier (explicit param > fallback to specialInstructions tag > default STANDARD)
+        JobPriority priority = JobPriority.STANDARD;
+        if (priorityStr != null && !priorityStr.isBlank()) {
+            try {
+                priority = JobPriority.valueOf(priorityStr.trim().toUpperCase());
+            } catch (Exception e) {
+                log.warn("Invalid priority '{}', defaulting to STANDARD", priorityStr);
+            }
+        } else if (specialInstructions != null && (specialInstructions.contains("[QUICK_PRINT") || specialInstructions.contains("[PRIORITY: QUICK_PRINT]"))) {
+            priority = JobPriority.QUICK_PRINT;
+        }
+
+        // Determine Payment Preference (explicit param > fallback to specialInstructions tag > default PAY_AT_SHOP)
+        PaymentPreference paymentPreference = PaymentPreference.PAY_AT_SHOP;
+        if (paymentPreferenceStr != null && !paymentPreferenceStr.isBlank()) {
+            try {
+                paymentPreference = PaymentPreference.valueOf(paymentPreferenceStr.trim().toUpperCase());
+            } catch (Exception e) {
+                log.warn("Invalid paymentPreference '{}', defaulting to PAY_AT_SHOP", paymentPreferenceStr);
+            }
+        } else if (specialInstructions != null && specialInstructions.contains("[PAY_ONLINE]")) {
+            paymentPreference = PaymentPreference.PAY_ONLINE;
+        }
+
+        // DEV-ONLY simulation: Pay Online -> PAID, Pay at Shop -> UNPAID
+        PaymentStatus paymentStatus = (paymentPreference == PaymentPreference.PAY_ONLINE)
+                ? PaymentStatus.PAID
+                : PaymentStatus.UNPAID;
+        if (specialInstructions != null && specialInstructions.contains("[PAY_STATUS:PAID]")) {
+            paymentStatus = PaymentStatus.PAID;
+        }
+
+        // Clean legacy metadata tags so customer notes are stored clean
+        String cleanedInstructions = cleanLegacyInstructions(specialInstructions);
+
         String accessToken = tokenGeneratorService.generateTokenForShop(shop.getId());
+        BigDecimal priorityFee = pricingService.getPriorityFee(priority, req);
 
         PrintJob job = PrintJob.builder()
                 .accessToken(accessToken)
                 .shop(shop)
-                .specialInstructions(specialInstructions)
+                .specialInstructions(cleanedInstructions.isEmpty() ? null : cleanedInstructions)
+                .priority(priority)
+                .priorityFee(priorityFee)
+                .paymentPreference(paymentPreference)
+                .paymentStatus(paymentStatus)
                 .status(JobStatus.PENDING)
                 .build();
         job = printJobRepository.save(job);
@@ -124,13 +177,17 @@ public class PrintJobService {
         }
 
         printFileRepository.saveAll(printFiles);
+
+        // Native pricing: Base Print Cost + Priority Surcharge
+        BigDecimal totalCost = pricingService.calculateJobTotalCost(estimatedCost, priority, req);
+
         job.setTotalPages(totalPages);
-        job.setEstimatedCost(estimatedCost);
+        job.setEstimatedCost(totalCost);
         job.setFiles(printFiles);
         job = printJobRepository.save(job);
 
-        log.info("Job submitted: {} (token: {}, shop: {})",
-                job.getId(), accessToken, shopSlug);
+        log.info("Job submitted: {} (token: {}, shop: {}, priority: {}, payment: {}, totalCost: {})",
+                job.getId(), accessToken, shopSlug, priority, paymentStatus, totalCost);
         return toJobResponse(job);
     }
 
@@ -184,13 +241,20 @@ public class PrintJobService {
 
     @Transactional(readOnly = true)
     public Page<PrintJobResponse> getJobsByShop(UUID shopId, JobStatus status,
-                                                 String query, Pageable pageable) {
-        log.info("getJobsByShop | shopId={} | status={} | query={} | page={}", shopId, status, query, pageable.getPageNumber());
-        Page<PrintJobResponse> result = printJobRepository
-                .findByShopIdWithFilters(shopId, status, query, pageable)
-                .map(this::toJobResponse);
-        log.info("getJobsByShop | shopId={} | returned {} of {} total", shopId, result.getNumberOfElements(), result.getTotalElements());
-        return result;
+                                                PaymentStatus paymentStatus, JobPriority priority,
+                                                String query, boolean prioritySort, Pageable pageable) {
+        log.info("getJobsByShop | shopId={} | status={} | paymentStatus={} | priority={} | prioritySort={} | query={} | page={}",
+                shopId, status, paymentStatus, priority, prioritySort, query, pageable.getPageNumber());
+        Page<PrintJob> page;
+        if (prioritySort || priority == JobPriority.QUICK_PRINT) {
+            page = printJobRepository.findByShopIdWithPrioritySorting(
+                    shopId, status, paymentStatus, priority, query, pageable);
+        } else {
+            page = printJobRepository.findByShopIdWithFilters(
+                    shopId, status, paymentStatus, priority, query, pageable);
+        }
+        log.info("getJobsByShop | shopId={} | returned {} of {} total", shopId, page.getNumberOfElements(), page.getTotalElements());
+        return page.map(this::toJobResponse);
     }
 
     @Transactional(readOnly = true)
@@ -244,7 +308,17 @@ public class PrintJobService {
             log.info("updateJob | Status changed: {} → {} | jobId={}", job.getStatus(), newStatus, jobId);
         }
 
-
+        // Payment status update
+        if (request.getPaymentStatus() != null && !request.getPaymentStatus().isBlank()) {
+            try {
+                PaymentStatus newPaymentStatus = PaymentStatus.valueOf(request.getPaymentStatus().trim().toUpperCase());
+                job.setPaymentStatus(newPaymentStatus);
+                log.info("updateJob | Payment status changed to {} | jobId={}", newPaymentStatus, jobId);
+            } catch (IllegalArgumentException e) {
+                log.warn("updateJob FAILED | Invalid payment status {} | jobId={}", request.getPaymentStatus(), jobId);
+                throw new BadRequestException("Invalid payment status: " + request.getPaymentStatus());
+            }
+        }
 
         // Override rules (section 6c)
         if (request.getTotalPages() != null) {
@@ -254,8 +328,10 @@ public class PrintJobService {
             } else {
                 ShopRequirements req = job.getShop().getRequirements();
                 if (req != null) {
-                    job.setEstimatedCost(pricingService.recalculateCost(
-                            request.getTotalPages(), req));
+                    BigDecimal baseCost = pricingService.recalculateCost(
+                            request.getTotalPages(), req);
+                    BigDecimal fee = job.getPriorityFee() != null ? job.getPriorityFee() : BigDecimal.ZERO;
+                    job.setEstimatedCost(baseCost.add(fee));
                 }
             }
         } else if (request.getEstimatedCost() != null) {
@@ -353,10 +429,26 @@ public class PrintJobService {
                 .doubleSided(doubleSided)
                 .totalPages(job.getTotalPages())
                 .estimatedCost(job.getEstimatedCost())
+                .priority(job.getPriority() != null ? job.getPriority().name() : JobPriority.STANDARD.name())
+                .priorityFee(job.getPriorityFee() != null ? job.getPriorityFee() : BigDecimal.ZERO)
+                .paymentPreference(job.getPaymentPreference() != null ? job.getPaymentPreference().name() : PaymentPreference.PAY_AT_SHOP.name())
+                .paymentStatus(job.getPaymentStatus() != null ? job.getPaymentStatus().name() : PaymentStatus.UNPAID.name())
                 .files(fileResponses)
                 .createdAt(job.getCreatedAt())
                 .updatedAt(job.getUpdatedAt())
                 .build();
+    }
+
+    private String cleanLegacyInstructions(String text) {
+        if (text == null) return "";
+        return text
+                .replaceAll("\\[QUICK_PRINT(?::\\d+(?:\\.\\d+)?)?\\]", "")
+                .replaceAll("\\[PRIORITY:\\s*QUICK_PRINT\\]", "")
+                .replaceAll("\\[PAY_ONLINE\\]", "")
+                .replaceAll("\\[PAY_AT_SHOP\\]", "")
+                .replaceAll("\\[PAY_STATUS:\\s*[^]]+\\]", "")
+                .replaceAll("\\[PAYMENT_PREF:\\s*[^]]+\\]", "")
+                .trim();
     }
 
     private PrintFileResponse toFileResponse(PrintFile file) {

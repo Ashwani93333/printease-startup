@@ -2,7 +2,10 @@ package com.printease.backend.controller;
 
 import com.printease.backend.dto.request.JobUpdateRequest;
 import com.printease.backend.dto.response.PrintJobResponse;
+import com.printease.backend.entity.enums.JobPriority;
 import com.printease.backend.entity.enums.JobStatus;
+import com.printease.backend.entity.enums.PaymentStatus;
+import com.printease.backend.exception.BadRequestException;
 import com.printease.backend.security.UserPrincipal;
 import com.printease.backend.service.PrintJobService;
 import lombok.RequiredArgsConstructor;
@@ -30,27 +33,48 @@ public class AdminJobController {
     public ResponseEntity<Page<PrintJobResponse>> getJobs(
             @PathVariable UUID shopId,
             @RequestParam(required = false) String status,
+            @RequestParam(required = false) String paymentStatus,
+            @RequestParam(required = false) String priority,
             @RequestParam(required = false) String query,
+            @RequestParam(defaultValue = "false") boolean prioritySort,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size,
             @AuthenticationPrincipal UserPrincipal principal) {
 
-        log.info(">>> GET /api/admin/shops/{}/jobs | status={} | query={} | page={} | size={} | user={}",
-                shopId, status, query, page, size, principal.getEmail());
+        log.info(">>> GET /api/admin/shops/{}/jobs | status={} | paymentStatus={} | priority={} | prioritySort={} | query={} | page={} | size={} | user={}",
+                shopId, status, paymentStatus, priority, prioritySort, query, page, size, principal.getEmail());
         verifyShopOwnership(principal, shopId);
 
         JobStatus jobStatus = null;
         if (status != null && !status.isBlank()) {
             try {
-                jobStatus = JobStatus.valueOf(status.toUpperCase());
+                jobStatus = JobStatus.valueOf(status.trim().toUpperCase());
             } catch (IllegalArgumentException ignored) {
                 log.warn("Invalid job status filter ignored: '{}'", status);
-                // If invalid status, just ignore the filter
+            }
+        }
+
+        PaymentStatus payStatus = null;
+        if (paymentStatus != null && !paymentStatus.isBlank()) {
+            try {
+                payStatus = PaymentStatus.valueOf(paymentStatus.trim().toUpperCase());
+            } catch (IllegalArgumentException ignored) {
+                log.warn("Invalid paymentStatus filter ignored: '{}'", paymentStatus);
+            }
+        }
+
+        JobPriority jobPriority = null;
+        if (priority != null && !priority.isBlank()) {
+            try {
+                jobPriority = JobPriority.valueOf(priority.trim().toUpperCase());
+            } catch (IllegalArgumentException ignored) {
+                log.warn("Invalid priority filter ignored: '{}'", priority);
             }
         }
 
         Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt"));
-        Page<PrintJobResponse> result = printJobService.getJobsByShop(shopId, jobStatus, query, pageable);
+        Page<PrintJobResponse> result = printJobService.getJobsByShop(
+                shopId, jobStatus, payStatus, jobPriority, query, prioritySort, pageable);
         log.info("<<< GET /api/admin/shops/{}/jobs | SUCCESS | totalElements={} | totalPages={}",
                 shopId, result.getTotalElements(), result.getTotalPages());
         return ResponseEntity.ok(result);
@@ -89,9 +113,32 @@ public class AdminJobController {
             @RequestBody JobUpdateRequest request,
             @AuthenticationPrincipal UserPrincipal principal) {
 
-        log.info(">>> PATCH /api/admin/jobs/{} | newStatus={} | user={}", jobId, request.getStatus(), principal.getEmail());
+        log.info(">>> PATCH /api/admin/jobs/{} | newStatus={} | paymentStatus={} | user={}", 
+                jobId, request.getStatus(), request.getPaymentStatus(), principal.getEmail());
         PrintJobResponse response = printJobService.updateJob(jobId, request, principal.getShopId());
-        log.info("<<< PATCH /api/admin/jobs/{} | SUCCESS | status={}", jobId, response.getStatus());
+        log.info("<<< PATCH /api/admin/jobs/{} | SUCCESS | status={} | paymentStatus={}", 
+                jobId, response.getStatus(), response.getPaymentStatus());
+        return ResponseEntity.ok(response);
+    }
+
+    @PatchMapping("/jobs/{jobId}/payment-status")
+    public ResponseEntity<PrintJobResponse> updatePaymentStatus(
+            @PathVariable UUID jobId,
+            @RequestBody java.util.Map<String, String> body,
+            @AuthenticationPrincipal UserPrincipal principal) {
+        UUID jobShopId = printJobService.getShopIdForJob(jobId);
+        verifyShopOwnership(principal, jobShopId);
+
+        String paymentStatusStr = body != null ? body.get("paymentStatus") : null;
+        if (paymentStatusStr == null || paymentStatusStr.isBlank()) {
+            throw new BadRequestException("paymentStatus is required");
+        }
+
+        JobUpdateRequest request = new JobUpdateRequest();
+        request.setPaymentStatus(paymentStatusStr);
+
+        PrintJobResponse response = printJobService.updateJob(jobId, request, principal.getShopId());
+        log.info("<<< PATCH /api/admin/jobs/{}/payment-status | SUCCESS | paymentStatus={}", jobId, response.getPaymentStatus());
         return ResponseEntity.ok(response);
     }
 

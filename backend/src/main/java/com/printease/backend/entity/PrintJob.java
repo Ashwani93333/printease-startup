@@ -1,6 +1,9 @@
 package com.printease.backend.entity;
 
+import com.printease.backend.entity.enums.JobPriority;
 import com.printease.backend.entity.enums.JobStatus;
+import com.printease.backend.entity.enums.PaymentPreference;
+import com.printease.backend.entity.enums.PaymentStatus;
 import jakarta.persistence.*;
 import lombok.*;
 import org.hibernate.annotations.CreationTimestamp;
@@ -17,7 +20,9 @@ import java.util.UUID;
 @Entity
 @Table(name = "print_jobs", indexes = {
         @Index(name = "idx_print_jobs_shop_id", columnList = "shop_id"),
-        @Index(name = "idx_print_jobs_access_token", columnList = "access_token")
+        @Index(name = "idx_print_jobs_access_token", columnList = "access_token"),
+        @Index(name = "idx_print_jobs_shop_priority", columnList = "shop_id, priority"),
+        @Index(name = "idx_print_jobs_shop_payment_status", columnList = "shop_id, payment_status")
 })
 @Getter
 @Setter
@@ -48,6 +53,25 @@ public class PrintJob {
 
     @Column(name = "estimated_cost", precision = 10, scale = 2)
     private BigDecimal estimatedCost;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "priority", nullable = false, length = 20)
+    @Builder.Default
+    private JobPriority priority = JobPriority.STANDARD;
+
+    @Column(name = "priority_fee", precision = 10, scale = 2)
+    @Builder.Default
+    private BigDecimal priorityFee = BigDecimal.ZERO;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "payment_preference", nullable = false, length = 20)
+    @Builder.Default
+    private PaymentPreference paymentPreference = PaymentPreference.PAY_AT_SHOP;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "payment_status", nullable = false, length = 20)
+    @Builder.Default
+    private PaymentStatus paymentStatus = PaymentStatus.UNPAID;
 
     @Column(name = "special_instructions", columnDefinition = "TEXT")
     private String specialInstructions;

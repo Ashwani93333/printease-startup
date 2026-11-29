@@ -18,6 +18,8 @@ import com.printease.backend.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
+
+import java.math.BigDecimal;
 import org.springframework.data.domain.Pageable;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -158,6 +160,7 @@ public class ShopService {
             if (reqUpdate.getMaxFilesPerJob() != null) req.setMaxFilesPerJob(reqUpdate.getMaxFilesPerJob());
             if (reqUpdate.getPricePerPageBW() != null) req.setPricePerPageBw(reqUpdate.getPricePerPageBW());
             if (reqUpdate.getPricePerPageColor() != null) req.setPricePerPageColor(reqUpdate.getPricePerPageColor());
+            if (reqUpdate.getQuickPrintFee() != null) req.setQuickPrintFee(reqUpdate.getQuickPrintFee());
             shopRequirementsRepository.save(req);
             shop.setRequirements(req);
         }
@@ -310,6 +313,7 @@ public class ShopService {
                     .maxFilesPerJob(req.getMaxFilesPerJob())
                     .pricePerPageBW(req.getPricePerPageBw())
                     .pricePerPageColor(req.getPricePerPageColor())
+                    .quickPrintFee(req.getQuickPrintFee() != null ? req.getQuickPrintFee() : new BigDecimal("20.00"))
                     .build();
         }
 

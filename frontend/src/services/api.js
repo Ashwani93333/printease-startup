@@ -116,6 +116,13 @@ export const api = {
       body: JSON.stringify(data),
     });
   },
+  updatePaymentStatus: async (jobId, paymentStatus) => {
+    return fetchWithAuth(`/admin/jobs/${jobId}/payment-status`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ paymentStatus }),
+    });
+  },
   getShopProfile: async (shopId) => {
     return fetchWithAuth(`/admin/shops/${shopId}/profile`);
   },

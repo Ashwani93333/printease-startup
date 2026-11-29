@@ -24,14 +24,22 @@ import {
   Crop as CropIcon,
   RotateCcw,
   RotateCw,
-  X
+  X,
+  Zap,
+  CreditCard,
+  Store
 } from 'lucide-react';
 import Navbar from '../../components/Navbar';
 import { PDFDocument } from 'pdf-lib';
 import Cropper from 'react-cropper';
 import 'cropperjs/dist/cropper.css';
+import { 
+  getQuickPrintFee 
+} from '../../utils/orderPricing';
 
 // Client-side PDF page counter helper + format converter
+const QUICK_PRINT_FEE = 20;
+
 const getFilePageCount = async (file) => {
   if (file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')) {
     try {
@@ -76,6 +84,8 @@ const UploadPage = () => {
   
   // Contact details states
   const [specialInstructions, setSpecialInstructions] = useState('');
+  const [quickPrintEnabled, setQuickPrintEnabled] = useState(false);
+  const [paymentMethod, setPaymentMethod] = useState('PAY_AT_SHOP'); // 'PAY_AT_SHOP' | 'PAY_ONLINE'
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [successData, setSuccessData] = useState(null);
@@ -236,12 +246,14 @@ const UploadPage = () => {
   };
 
   // Cost calculation
-  const totalCost = files.reduce((sum, f) => {
+  const quickPrintFee = getQuickPrintFee(shop);
+  const baseCost = files.reduce((sum, f) => {
     const price = f.colorPrint 
       ? shop.requirements.pricePerPageColor 
       : shop.requirements.pricePerPageBW;
     return sum + (f.pageCount * price * f.copies);
   }, 0);
+  const totalCost = baseCost + (quickPrintEnabled && files.length > 0 ? quickPrintFee : 0);
 
   const handleDirectSubmit = async () => {
     setErrorMsg('');
@@ -266,9 +278,11 @@ const UploadPage = () => {
         });
       });
 
-      if (specialInstructions) {
-        formData.append('specialInstructions', specialInstructions);
+      if (specialInstructions && specialInstructions.trim()) {
+        formData.append('specialInstructions', specialInstructions.trim());
       }
+      formData.append('priority', quickPrintEnabled ? 'QUICK_PRINT' : 'STANDARD');
+      formData.append('paymentPreference', paymentMethod);
       formData.append('options', JSON.stringify(options));
 
       const response = await api.submitPrintJob(slug, formData);
@@ -276,7 +290,10 @@ const UploadPage = () => {
       localStorage.setItem('last_shop_slug', slug);
       setSuccessData({
         token: response.trackingToken || response.token || response.accessToken,
-        job: response
+        job: response,
+        quickPrint: response.priority === 'QUICK_PRINT' || quickPrintEnabled,
+        paymentMethod: response.paymentPreference || paymentMethod,
+        totalCost: response.estimatedCost || totalCost
       });
     } catch (err) {
       setErrorMsg(err.message || 'Failed to submit the print job.');
@@ -535,15 +552,164 @@ const UploadPage = () => {
                   </div>
                 )}
 
+                {/* Optional Quick Print Priority control */}
+                {files.length > 0 && (
+                  <div className={`mt-6 rounded-2xl border transition-all duration-200 p-4 sm:p-5 ${
+                    quickPrintEnabled 
+                      ? 'bg-gradient-to-r from-accent/10 via-surface-ink to-surface-ink border-accent/60 shadow-lg' 
+                      : 'bg-surface-ink border-border hover:border-border/80'
+                  }`}>
+                    <div className="flex items-start justify-between gap-4">
+                      <div className="flex items-start gap-3">
+                        <div className={`p-2.5 rounded-xl border flex-shrink-0 transition-colors ${
+                          quickPrintEnabled 
+                            ? 'bg-accent/20 border-accent/40 text-accent' 
+                            : 'bg-surface-dark border-border text-muted'
+                        }`}>
+                          <Zap className={`w-5 h-5 ${quickPrintEnabled ? 'fill-accent text-accent animate-pulse-subtle' : ''}`} />
+                        </div>
+                        <div className="space-y-1 text-left">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <h3 className="text-sm font-bold text-text-primary tracking-wide">
+                              Quick Print Priority
+                            </h3>
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold tracking-wider uppercase bg-accent/15 border border-accent/30 text-accent">
+                              Priority Processing
+                            </span>
+                          </div>
+                          <p className="text-xs text-muted leading-relaxed">
+                            Optional priority service. Moves your documents into the priority processing queue for faster pickup. Ideal for urgent prints.
+                          </p>
+                          <p className="text-[10px] text-muted/80 italic">
+                            Priority Processing prioritizes your order in the shop queue. Does not guarantee instant printing.
+                          </p>
+                        </div>
+                      </div>
+
+                      {/* Additional Charge & Toggle */}
+                      <div className="flex flex-col items-end gap-2 flex-shrink-0">
+                        <div className="flex items-center gap-1.5 bg-surface-dark px-2.5 py-1 rounded-lg border border-border">
+                          <span className="text-[10px] text-muted font-bold uppercase">Add</span>
+                          <span className="font-mono text-xs font-bold text-accent">+₹{quickPrintFee.toFixed(2)}</span>
+                        </div>
+
+                        <label className="relative inline-flex items-center cursor-pointer select-none">
+                          <input 
+                            type="checkbox" 
+                            checked={quickPrintEnabled} 
+                            onChange={(e) => setQuickPrintEnabled(e.target.checked)} 
+                            className="sr-only peer" 
+                            aria-label="Toggle Quick Print Priority Processing"
+                          />
+                          <div className="w-11 h-6 bg-surface-dark peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-accent border border-border peer-checked:border-accent"></div>
+                        </label>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* Payment Selection Section */}
+                {files.length > 0 && (
+                  <div className="mt-6 rounded-2xl border border-border bg-surface-ink p-4 sm:p-5 space-y-3 animate-fade-in text-left">
+                    <div className="flex items-center justify-between border-b border-border/40 pb-3">
+                      <div className="flex items-center gap-2">
+                        <CreditCard className="w-4 h-4 text-accent" />
+                        <h3 className="text-xs sm:text-sm font-bold text-text-primary tracking-wide">
+                          Payment Preference
+                        </h3>
+                      </div>
+                      <span className="text-[10px] text-muted uppercase font-bold tracking-wider">
+                        Select Option
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                      {/* Option 1: Pay at Shop */}
+                      <div
+                        onClick={() => setPaymentMethod('PAY_AT_SHOP')}
+                        className={`p-3.5 rounded-xl border cursor-pointer transition-all duration-150 flex flex-col justify-between space-y-2 select-none ${
+                          paymentMethod === 'PAY_AT_SHOP'
+                            ? 'border-accent bg-accent/5 ring-1 ring-accent/30 shadow-sm'
+                            : 'border-border bg-surface-dark/40 hover:border-border/80 hover:bg-surface-dark/70'
+                        }`}
+                      >
+                        <div className="flex items-start justify-between">
+                          <div className="flex items-center gap-2">
+                            <Store className={`w-4 h-4 ${paymentMethod === 'PAY_AT_SHOP' ? 'text-accent' : 'text-muted'}`} />
+                            <span className="text-xs font-bold text-text-primary">Pay at Shop</span>
+                          </div>
+                          <div className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center ${
+                            paymentMethod === 'PAY_AT_SHOP' ? 'border-accent bg-accent' : 'border-muted/50'
+                          }`}>
+                            {paymentMethod === 'PAY_AT_SHOP' && <div className="w-1.5 h-1.5 rounded-full bg-background"></div>}
+                          </div>
+                        </div>
+                        <p className="text-[11px] text-muted leading-relaxed">
+                          Settle payment via Cash or UPI at the counter when collecting your prints.
+                        </p>
+                        <span className="text-[9px] font-bold text-accent font-mono block">
+                          Pay at Counter
+                        </span>
+                      </div>
+
+                      {/* Option 2: Pay Online (Placeholder) */}
+                      <div
+                        onClick={() => setPaymentMethod('PAY_ONLINE')}
+                        className={`p-3.5 rounded-xl border cursor-pointer transition-all duration-150 flex flex-col justify-between space-y-2 select-none ${
+                          paymentMethod === 'PAY_ONLINE'
+                            ? 'border-accent bg-accent/5 ring-1 ring-accent/30 shadow-sm'
+                            : 'border-border bg-surface-dark/40 hover:border-border/80 hover:bg-surface-dark/70'
+                        }`}
+                      >
+                        <div className="flex items-start justify-between">
+                          <div className="flex items-center gap-2">
+                            <CreditCard className={`w-4 h-4 ${paymentMethod === 'PAY_ONLINE' ? 'text-accent' : 'text-muted'}`} />
+                            <span className="text-xs font-bold text-text-primary">Pay Online</span>
+                          </div>
+                          <div className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center ${
+                            paymentMethod === 'PAY_ONLINE' ? 'border-accent bg-accent' : 'border-muted/50'
+                          }`}>
+                            {paymentMethod === 'PAY_ONLINE' && <div className="w-1.5 h-1.5 rounded-full bg-background"></div>}
+                          </div>
+                        </div>
+                        <p className="text-[11px] text-muted leading-relaxed">
+                          Pay online via UPI or card. Instant payment verification.
+                        </p>
+                        <span className="text-[9px] font-bold text-emerald-400 font-mono block">
+                          Instant Paid Status
+                        </span>
+                      </div>
+                    </div>
+
+                    {paymentMethod === 'PAY_ONLINE' && (
+                      <div className="p-2.5 bg-emerald-500/10 border border-emerald-500/20 rounded-xl text-[10px] text-emerald-300 flex items-start gap-2">
+                        <CheckCircle className="w-3.5 h-3.5 text-emerald-400 flex-shrink-0 mt-0.5" />
+                        <span>Online Payment selected: Your order will be confirmed with PAID status immediately for testing and priority dispatch.</span>
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 {/* Redesigned Bottom Bar */}
                 <div className="flex items-stretch justify-between gap-4 mt-6 bg-surface-ink border border-border rounded-2xl overflow-hidden shadow-lg animate-fade-in">
                   {/* Cost summary block */}
                   <div className="flex-1 flex flex-col justify-center px-5 py-3 bg-surface-dark/40 text-left border-r border-border/40">
-                    <span className="text-[10px] text-muted font-bold uppercase tracking-wider block">Total</span>
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] text-muted font-bold uppercase tracking-wider block">Total</span>
+                      {quickPrintEnabled && (
+                        <span className="text-[9px] font-bold text-accent font-mono bg-accent/10 px-1.5 py-0.5 rounded border border-accent/20">
+                          ⚡ Priority (+₹{quickPrintFee})
+                        </span>
+                      )}
+                    </div>
                     <span className="text-2xl font-extrabold text-[#00A884] font-mono leading-none block my-1">
                       ₹{totalCost.toFixed(2)}
                     </span>
-                    <span className="text-[9px] text-muted block">Pay at counter</span>
+                    <span className="text-[9px] text-muted block">
+                      {paymentMethod === 'PAY_ONLINE' 
+                        ? (quickPrintEnabled ? 'Pay Online (Paid) · Includes priority fee' : 'Pay Online (Paid)')
+                        : (quickPrintEnabled ? 'Includes priority fee · Pay at counter' : 'Pay at counter upon pickup')}
+                    </span>
                   </div>
 
                   {/* Send Files action button */}
@@ -693,6 +859,27 @@ const UploadPage = () => {
 
               {/* Monospace token panel wrapper */}
               <div className="p-6 bg-surface-dark border border-border rounded-2xl max-w-sm mx-auto space-y-3.5">
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  {successData.quickPrint && (
+                    <div className="inline-flex items-center gap-1.5 px-3 py-1 bg-accent/15 border border-accent/30 rounded-full text-xs font-bold text-accent animate-fade-in">
+                      <Zap className="w-3.5 h-3.5 fill-current" />
+                      Priority Processing Active
+                    </div>
+                  )}
+                  <div className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-surface-ink border border-border rounded-full text-[11px] font-semibold text-text-primary">
+                    {successData.paymentMethod === 'PAY_ONLINE' ? (
+                      <>
+                        <CheckCircle className="w-3 h-3 text-emerald-400" />
+                        <span className="text-emerald-400 font-bold">Paid (Online)</span>
+                      </>
+                    ) : (
+                      <>
+                        <Store className="w-3 h-3 text-accent" />
+                        <span>Pay at Counter (Unpaid)</span>
+                      </>
+                    )}
+                  </div>
+                </div>
                 <span className="text-[9px] text-muted font-bold tracking-widest uppercase block">YOUR TRACKING TOKEN</span>
                 <div className="flex items-center justify-center gap-3">
                   <span className="font-mono text-3xl text-[#E8A838] font-extrabold text-glow-amber">

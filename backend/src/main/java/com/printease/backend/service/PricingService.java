@@ -2,6 +2,7 @@ package com.printease.backend.service;
 
 import com.printease.backend.entity.Shop;
 import com.printease.backend.entity.ShopRequirements;
+import com.printease.backend.entity.enums.JobPriority;
 import com.printease.backend.exception.BadRequestException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -63,6 +64,25 @@ public class PricingService {
      */
     public BigDecimal recalculateCost(int totalPages, ShopRequirements req) {
         return req.getPricePerPageBw().multiply(BigDecimal.valueOf(totalPages));
+    }
+
+    /**
+     * Resolves configured priority fee for a priority tier.
+     */
+    public BigDecimal getPriorityFee(JobPriority priority, ShopRequirements req) {
+        if (priority == JobPriority.QUICK_PRINT) {
+            return (req != null && req.getQuickPrintFee() != null) 
+                    ? req.getQuickPrintFee() 
+                    : new BigDecimal("20.00");
+        }
+        return BigDecimal.ZERO;
+    }
+
+    /**
+     * Computes final job total including any priority surcharge.
+     */
+    public BigDecimal calculateJobTotalCost(BigDecimal basePrintCost, JobPriority priority, ShopRequirements req) {
+        return (basePrintCost != null ? basePrintCost : BigDecimal.ZERO).add(getPriorityFee(priority, req));
     }
 
     private String getFileExtension(String filename) {

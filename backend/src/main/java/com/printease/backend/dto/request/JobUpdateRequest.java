@@ -14,4 +14,5 @@ public class JobUpdateRequest {
     private String status;
     private Integer totalPages;
     private BigDecimal estimatedCost;
+    private String paymentStatus;
 }

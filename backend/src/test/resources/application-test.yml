@@ -1,0 +1,22 @@
+spring:
+  datasource:
+    url: ${DATABASE_URL:jdbc:postgresql://localhost:5432/printease}
+    username: ${DATABASE_USERNAME:siddharthapal}
+    password: ${DATABASE_PASSWORD:}
+    driver-class-name: org.postgresql.Driver
+  jpa:
+    hibernate:
+      ddl-auto: update
+
+app:
+  cookie:
+    secure: false
+    same-site: Lax
+  cors:
+    allowed-origins: http://localhost:5173
+  jwt:
+    secret: "testsecretkeytestsecretkeytestsecretkey32chars"
+    expiration-ms: 86400000
+  storage:
+    type: local
+    location: /tmp/uploads
